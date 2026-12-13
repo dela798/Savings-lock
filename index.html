@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Savings Lock</title>
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#0f7a3d">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="claude:search" content="A personal savings lock app. Deposits and withdrawals go through M-Pesa; the app only lets you withdraw a goal amount once the goal is reached, or a bill amount on its pay day (1st or 15th). Mobile-first, saves on your phone. Similar to a goal-based savings vault or bill tracker.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{--bg:#f3f6f1;--card:#fff;--ink:#14261b;--mute:#5f7266;--line:#d9e2d9;--green:#0f7a3d;--greenSoft:#dff1e5;--red:#b3261e;--redSoft:#fbe3e1;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0f1a13;--card:#16241b;--ink:#e7f0e9;--mute:#93a99a;--line:#27382c;--green:#4cc57e;--greenSoft:#17341f;--red:#ff8a80;--redSoft:#3a1b19}}
+:root[data-theme="dark"]{--bg:#0f1a13;--card:#16241b;--ink:#e7f0e9;--mute:#93a99a;--line:#27382c;--green:#4cc57e;--greenSoft:#17341f;--red:#ff8a80;--redSoft:#3a1b19}
+*{box-sizing:border-box}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 "Segoe UI",system-ui,-apple-system,Roboto,sans-serif}
+main{max-width:480px;margin:0 auto;padding:16px 16px 40px}
+h1{font-size:15px;font-weight:600;color:var(--mute);margin:4px 0 12px}
+h2{font-size:17px;margin:0 0 10px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;margin-bottom:14px}
+.bal{font-size:38px;font-weight:700;letter-spacing:-.5px;margin:0}
+.mute{color:var(--mute);font-size:14px}
+.bar{height:10px;background:var(--greenSoft);border-radius:6px;overflow:hidden;margin:10px 0 6px}
+.bar i{display:block;height:100%;background:var(--green);width:0}
+.row{display:flex;gap:8px;align-items:center;margin-top:10px}
+.row>*{min-width:0}
+input,select{width:100%;padding:11px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink);font:inherit}
+button{font:inherit;border:0;border-radius:10px;padding:11px 14px;background:var(--green);color:#fff;font-weight:600;cursor:pointer}
+button.alt{background:var(--greenSoft);color:var(--green)}
+button.x{background:transparent;color:var(--mute);padding:6px 10px}
+button.wide{width:100%}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--green);outline-offset:2px}
+.item{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:10px 0;border-top:1px solid var(--line)}
+.item:first-of-type{border-top:0}
+.tag{font-size:12px;border-radius:20px;padding:2px 9px;background:var(--greenSoft);color:var(--green)}
+.tag.no{background:var(--redSoft);color:var(--red)}
+.cant{background:var(--redSoft);color:var(--red);border-radius:12px;padding:14px;text-align:center}
+.cant b{font-size:26px;display:block}
+.ok{background:var(--greenSoft);border-radius:12px;padding:12px;margin-top:10px}
+.opt{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:8px}
+</style>
+</head>
+<body>
+<main>
+<h1>Savings Lock</h1>
+
+<div class="card">
+  <div class="mute">Savings balance</div>
+  <p class="bal" id="bal"></p>
+  <div class="row"><input id="dep" type="number" inputmode="numeric" min="1" placeholder="Amount sent to M-Pesa"><button id="depBtn">Add savings</button></div>
+</div>
+
+<div class="card">
+  <h2>Current goal</h2>
+  <div id="goal"></div>
+  <div class="row"><input id="gName" placeholder="Goal name"><input id="gAmt" type="number" inputmode="numeric" min="1" placeholder="Amount"></div>
+  <div class="row"><button class="alt wide" id="gBtn">Add goal to queue</button></div>
+</div>
+
+<div class="card">
+  <h2>Bills</h2>
+  <div id="bills"></div>
+  <div class="row"><input id="bName" placeholder="Bill name"><input id="bAmt" type="number" inputmode="numeric" min="1" placeholder="Amount"></div>
+  <div class="row"><select id="bDay"><option value="1">Pay day: 1st</option><option value="15">Pay day: 15th</option></select><button class="alt" id="bBtn">Add bill</button></div>
+</div>
+
+<div class="card">
+  <h2>Withdraw</h2>
+  <button class="wide" id="wBtn">Check what I can withdraw</button>
+  <div id="wOut"></div>
+</div>
+</main>
+
+<script>
+(function(){
+var KEY="savingslock:v1";
+var S={balance:0,goals:[],bills:[],month:""};
+try{var raw=localStorage.getItem(KEY);if(raw){var p=JSON.parse(raw);if(p&&typeof p==="object")S=Object.assign(S,p);}}catch(e){}
+function save(){try{localStorage.setItem(KEY,JSON.stringify(S));}catch(e){}}
+function $(id){return document.getElementById(id);}
+function esc(s){return String(s).replace(/[&<>"']/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];});}
+function kes(n){return "KES "+Number(n).toLocaleString("en-KE");}
+function ordinal(d){return d===1?"1st":"15th";}
+
+var now=new Date();
+var ym=now.getFullYear()+"-"+(now.getMonth()+1);
+if(S.month!==ym){S.bills.forEach(function(b){b.paid=false;});S.month=ym;save();}
+var today=now.getDate();
+
+function render(){
+  $("bal").textContent=kes(S.balance);
+  var g=S.goals[0],h="";
+  if(!g){h='<p class="mute">No goal yet. Add one below.</p>';}
+  else{
+    var pct=Math.min(100,Math.round(S.balance/g.amount*100));
+    h='<div class="item"><div><b>'+esc(g.name)+'</b><div class="mute">'+kes(g.amount)+'</div></div><span class="tag'+(S.balance>=g.amount?'':' no')+'">'+(S.balance>=g.amount?'Reached':'Locked')+'</span></div>'
+     +'<div class="bar"><i style="width:'+pct+'%"></i></div><div class="mute">'+pct+'% saved</div>';
+    if(S.goals.length>1){
+      h+='<div class="mute" style="margin-top:10px">Next up</div>';
+      S.goals.slice(1).forEach(function(n,i){h+='<div class="item"><span>'+esc(n.name)+' <span class="mute">'+kes(n.amount)+'</span></span><button class="x" data-g="'+(i+1)+'" aria-label="Remove goal">✕</button></div>';});
+    }
+  }
+  $("goal").innerHTML=h;
+  var bh="";
+  if(!S.bills.length)bh='<p class="mute">No bills yet.</p>';
+  S.bills.forEach(function(b,i){
+    bh+='<div class="item"><div><b>'+esc(b.name)+'</b><div class="mute">'+kes(b.amount)+' on the '+ordinal(b.day)+'</div></div><div><span class="tag'+(b.paid?'':' no')+'">'+(b.paid?'Paid':'Unpaid')+'</span><button class="x" data-b="'+i+'" aria-label="Remove bill">✕</button></div></div>';
+  });
+  $("bills").innerHTML=bh;
+}
+
+function num(id){var v=Math.floor(Number($(id).value));return v>0?v:0;}
+
+$("depBtn").onclick=function(){var a=num("dep");if(!a)return;S.balance+=a;$("dep").value="";save();render();$("wOut").innerHTML="";};
+$("gBtn").onclick=function(){var n=$("gName").value.trim(),a=num("gAmt");if(!n||!a)return;S.goals.push({name:n,amount:a});$("gName").value="";$("gAmt").value="";save();render();};
+$("bBtn").onclick=function(){var n=$("bName").value.trim(),a=num("bAmt");if(!n||!a)return;S.bills.push({name:n,amount:a,day:Number($("bDay").value),paid:false});$("bName").value="";$("bAmt").value="";save();render();};
+$("goal").onclick=function(e){var i=e.target.getAttribute("data-g");if(i){S.goals.splice(Number(i),1);save();render();}};
+$("bills").onclick=function(e){var i=e.target.getAttribute("data-b");if(i!==null){S.bills.splice(Number(i),1);save();render();}};
+
+function options(){
+  var o=[],g=S.goals[0];
+  if(g&&S.balance>=g.amount)o.push({t:"goal",label:g.name+" (goal reached)",amount:g.amount});
+  S.bills.forEach(function(b,i){
+    if(!b.paid&&b.day===today&&S.balance>=b.amount)o.push({t:"bill",i:i,label:b.name+" (bill day)",amount:b.amount});
+  });
+  return o;
+}
+
+$("wBtn").onclick=function(){
+  var o=options(),h="";
+  if(!o.length){$("wOut").innerHTML='<div class="cant" style="margin-top:10px"><b>CAN’T</b>No goal reached and no bill due today.</div>';return;}
+  o.forEach(function(x,k){h+='<div class="opt"><span>'+esc(x.label)+'<div class="mute">'+kes(x.amount)+'</div></span><button data-w="'+k+'">Withdraw</button></div>';});
+  $("wOut").innerHTML='<div class="ok">'+h+'</div>';
+  $("wOut").onclick=function(e){
+    var k=e.target.getAttribute("data-w");if(k===null)return;
+    var x=o[Number(k)];if(!x||x.amount>S.balance)return;
+    S.balance-=x.amount;
+    if(x.t==="goal")S.goals.shift();else S.bills[x.i].paid=true;
+    save();render();
+    $("wOut").innerHTML='<div class="ok"><b>Withdraw '+kes(x.amount)+' to M-Pesa now.</b><div class="mute">Only this amount is allowed. Anything extra comes from money outside the app.</div></div>';
+  };
+};
+render();
+if("serviceWorker" in navigator){window.addEventListener("load",function(){navigator.serviceWorker.register("sw.js").catch(function(){});});}
+})();
+</script>
+</body>
+</html>
